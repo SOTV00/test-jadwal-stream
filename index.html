@@ -736,9 +736,29 @@
             localStorage.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile));
         }
 
-        // ==========================================
+      // ==========================================
         // SINKRONISASI GOOGLE SHEETS (CSV PUBLIK)
         // ==========================================
+        function normalizeDateFromSheet(raw) {
+            const s = String(raw || '').trim();
+            if (!s) return '';
+            // Format YYYY-MM-DD atau YYYY/MM/DD
+            let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+            if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+            // Format DD-MM-YYYY atau DD/MM/YYYY (bawaan Google Sheets Indonesia)
+            m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+            if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+            return s;
+        }
+
+        function normalizeTimeFromSheet(raw) {
+            const s = String(raw || '').trim();
+            if (!s) return '19:00';
+            const m = s.match(/^(\d{1,2})[:.](\d{2})/);
+            if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
+            return s.slice(0, 5);
+        }
+
         function getActiveSheetUrl() {
             return (localStorage.getItem(STORAGE_KEY_SHEET_URL) || DEFAULT_GOOGLE_SHEET_CSV_URL || '').trim();
         }
@@ -769,14 +789,14 @@
                 const res = await fetch(`${url}${sep}_t=${Date.now()}`, { cache: 'no-store' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const csvText = await res.text();
-                const wb = XLSX.read(csvText, { type: 'string' });
+                const wb = XLSX.read(csvText, { type: 'string', raw: true });
                 const sheet = wb.Sheets[wb.SheetNames[0]];
-                const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+                const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
 
                 const parsed = [];
                 rawRows.forEach((r, i) => {
-                    const date = String(r.Tanggal || r.tanggal || '').trim();
-                    const time = String(r.Jam || r.jam || '19:00').trim().slice(0, 5);
+                    const date = normalizeDateFromSheet(r.Tanggal || r.tanggal || '');
+                    const time = normalizeTimeFromSheet(r.Jam || r.jam || '19:00');
                     const title = String(r.Judul || r.judul || '').trim();
                     if (!date || !title) return;
                     parsed.push({
@@ -802,23 +822,6 @@
                 updateSheetStatusUI('Gagal sync. Pastikan link CSV publik benar.', false);
                 if (showNotification) showToast('Gagal memuat data dari Google Sheets.');
             }
-        }
-
-        function saveAndSyncGoogleSheet() {
-            const url = document.getElementById('inputSheetCsvUrl').value.trim();
-            if (!url) {
-                showToast('Masukkan link CSV Google Sheets terlebih dahulu.');
-                return;
-            }
-            localStorage.setItem(STORAGE_KEY_SHEET_URL, url);
-            syncFromGoogleSheet(true);
-        }
-
-        function clearGoogleSheetUrl() {
-            localStorage.removeItem(STORAGE_KEY_SHEET_URL);
-            document.getElementById('inputSheetCsvUrl').value = '';
-            updateSheetStatusUI('Koneksi Google Sheets diputus.', false);
-            showToast('Koneksi Google Sheets diputus.');
         }
 
         // ==========================================
